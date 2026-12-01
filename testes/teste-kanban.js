@@ -79,7 +79,7 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
 
   console.log("1. Migração do formato antigo");
   let cols = await colunasDOM();
-  verificar(JSON.stringify(cols.map(c => c.nome)) === JSON.stringify(["Lançamento", "Andamento", "Finalizados"]), "3 colunas padrão criadas: " + cols.map(c => c.nome).join(", "));
+  verificar(JSON.stringify(cols.map(c => c.nome)) === JSON.stringify(["Pedidos", "Fazendo", "Concluídos"]), "3 colunas padrão criadas: " + cols.map(c => c.nome).join(", "));
   let d = await mockDados();
   verificar(["lancamento", "andamento", "finalizados"].every(id => d.colunas[id]), "colunas salvas no banco com os IDs antigos");
   verificar(cols[0].cards.includes("p1") && cols[2].cards.includes("p3"), "pedidos antigos continuam nas colunas certas");
@@ -173,9 +173,15 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   verificar(criado && criado.status === idNova && criado.prazo === "15/12/2026 14:30", "criada em \"Acabamento\" (primeira coluna) com prazo 15/12/2026 14:30");
 
   console.log("10. Visual e segurança");
-  const cubo = await page.evaluate(() => { const c = document.querySelector(".cubo"); return { faces: document.querySelectorAll(".cubo-face").length, preserve: getComputedStyle(c).transformStyle, anim: getComputedStyle(c).animationName }; });
-  verificar(cubo.faces === 6 && cubo.preserve === "preserve-3d" && cubo.anim === "cubo-girar", "cubo 3D: 6 faces, preserve-3d, animação ativa");
-  await page.hover(".cubo-cena"); await espera(600);
+  const lerCubo = () => page.evaluate(() => { const c = document.querySelector(".cubo"); const s = getComputedStyle(c); return { faces: document.querySelectorAll(".cubo-face").length, preserve: s.transformStyle, anim: s.animationName, transform: s.transform }; });
+  const cubo = await lerCubo();
+  verificar(cubo.faces === 6 && cubo.preserve === "preserve-3d" && cubo.transform !== "none", "cubo 3D: 6 faces, preserve-3d, em ângulo");
+  await espera(800);
+  verificar(cubo.anim === "none" && (await lerCubo()).transform === cubo.transform, "cubo fixo: sem animação e na mesma posição após 0,8 s");
+  await page.hover(".cubo-cena"); await espera(300);
+  verificar((await lerCubo()).transform === cubo.transform, "cubo não se mexe ao passar o mouse");
+  const cena = await (await page.$(".cubo-cena")).boundingBox();
+  await page.screenshot({ path: path.join(CAPTURAS, "s4-8-cubo-zoom.png"), clip: { x: cena.x - 12, y: cena.y - 12, width: cena.width + 36, height: cena.height + 24 } });
   await page.screenshot({ path: path.join(CAPTURAS, "s4-5-quadro-final.png") });
   await page.click("#btnTema"); await espera(400);
   await page.screenshot({ path: path.join(CAPTURAS, "s4-6-quadro-noturno.png") });
@@ -185,6 +191,27 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   await page.setViewport({ width: 390, height: 800, isMobile: true, hasTouch: true });
   await page.click("#btnTema"); await espera(400);
   await page.screenshot({ path: path.join(CAPTURAS, "s4-7-celular.png") });
+
+  console.log("11. Renomeação das colunas antigas (banco criado antes da mudança de nomes)");
+  const pagina2 = await browser.newPage();
+  await pagina2.evaluateOnNewDocument((s) => { window.__SEMENTE__ = s; }, {
+    pedidos: {},
+    colunas: {
+      lancamento:  { nome: "Lançamento",   cor: "#3b6fb6", ordem: 0 },
+      andamento:   { nome: "Em produção",  cor: "#e0a100", ordem: 1 }, // nome personalizado: não muda
+      finalizados: { nome: "Finalizados",  cor: "#2e9e64", ordem: 2 }
+    }
+  });
+  await pagina2.setRequestInterception(true);
+  pagina2.on("request", r => r.url().includes("gstatic.com/firebasejs/")
+    ? r.respond({ status: 200, contentType: "text/javascript", body: r.url().includes("firebase-app-compat") ? mock : "" })
+    : r.continue());
+  await pagina2.goto(url, { waitUntil: "networkidle0" });
+  await pagina2.waitForSelector(".board .coluna"); await espera(200);
+  const nomes2 = await pagina2.$$eval(".board .coluna h2", hs => hs.map(h => h.textContent));
+  const banco2 = await pagina2.evaluate(() => Object.fromEntries(Object.entries(window.__MOCK__.dados.colunas).map(([id, c]) => [id, c.nome])));
+  verificar(JSON.stringify(nomes2) === JSON.stringify(["Pedidos", "Em produção", "Concluídos"]), "nomes antigos viram Pedidos/Concluídos; nome personalizado fica: " + nomes2.join(", "));
+  verificar(banco2.lancamento === "Pedidos" && banco2.andamento === "Em produção" && banco2.finalizados === "Concluídos", "renomeação salva no banco");
 
   console.log(`\nResultado: ${ok} ok, ${falhas} falha(s)`);
   await browser.close();

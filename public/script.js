@@ -69,12 +69,14 @@
   ];
   var COR_PADRAO = "#6b7380";
 
-  // Migração do formato antigo: as 3 colunas fixas viram documentos
-  // com os MESMOS IDs que os pedidos já usam no campo "status".
+  // Colunas padrão do quadro: Pedidos · Fazendo · Concluídos.
+  // Os IDs são os mesmos que os pedidos já usam no campo "status" desde
+  // a primeira versão, então nenhum pedido antigo perde a coluna.
+  // "nomeAntigo": nome que a coluna tinha antes (renomeado automaticamente).
   var COLUNAS_PADRAO = [
-    { id: "lancamento",  nome: "Lançamento",  cor: "#3b6fb6", ordem: 0 },
-    { id: "andamento",   nome: "Andamento",   cor: "#e0a100", ordem: 1 },
-    { id: "finalizados", nome: "Finalizados", cor: "#2e9e64", ordem: 2 }
+    { id: "lancamento",  nome: "Pedidos",    nomeAntigo: "Lançamento",  cor: "#3b6fb6", ordem: 0 },
+    { id: "andamento",   nome: "Fazendo",    nomeAntigo: "Andamento",   cor: "#e0a100", ordem: 1 },
+    { id: "finalizados", nome: "Concluídos", nomeAntigo: "Finalizados", cor: "#2e9e64", ordem: 2 }
   ];
 
   var MAX_COLUNAS = 20;
@@ -170,6 +172,7 @@
       }
       colunas = snapshot.docs.map(normalizarColuna).filter(Boolean);
       colunas.sort(function (a, b) { return a.ordem - b.ordem || a.nome.localeCompare(b.nome); });
+      renomearColunasPadraoAntigas();
       carregou.colunas = colunas.length > 0;
       atualizarEstado();
     }, falhaConexao));
@@ -213,6 +216,31 @@
     lote.commit()
       .catch(falhaConexao)
       .then(function () { migrandoColunas = false; });
+  }
+
+  // Quadros criados com os nomes antigos (Lançamento/Andamento/Finalizados)
+  // passam a se chamar Pedidos/Fazendo/Concluídos. Só renomeia a coluna se
+  // ela ainda tiver EXATAMENTE o nome antigo: nomes personalizados ficam.
+  var renomeacaoFeita = false;
+  function renomearColunasPadraoAntigas() {
+    if (renomeacaoFeita) return;
+    renomeacaoFeita = true;
+    var lote = firebase.firestore().batch();
+    var algum = false;
+    COLUNAS_PADRAO.forEach(function (padrao) {
+      var coluna = buscarColuna(padrao.id);
+      if (coluna && coluna.nome === padrao.nomeAntigo) {
+        coluna.nome = padrao.nome; // resposta imediata na tela
+        lote.update(colecaoColunas.doc(padrao.id), { nome: padrao.nome });
+        algum = true;
+      }
+    });
+    if (algum) {
+      lote.commit().catch(function (erro) {
+        console.error("Erro ao renomear colunas padrão:", erro);
+        renomeacaoFeita = false; // tenta de novo na próxima atualização
+      });
+    }
   }
 
   // S3 · Nunca confia no formato do que vem do banco

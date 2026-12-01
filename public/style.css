@@ -185,26 +185,19 @@ textarea:focus-visible,
 }
 
 /* ---------------------------------------------------------
-   CUBO 3D DA MARCA (CSS puro)
-   Um bloco de MDF minimalista: frente e verso com a logo,
-   laterais com "camadas" de chapa. Três níveis:
-   .cubo-cena (perspectiva) › .cubo-inclinacao (reage ao hover)
-   › .cubo (gira sozinho)
+   CUBO 3D DA MARCA (CSS puro) · FIXO
+   Um bloco de MDF minimalista parado em ângulo: a frente mostra
+   a logo quase de frente (legível) e o topo e a lateral direita
+   aparecem com as "camadas" de chapa, dando volume.
+   .cubo-cena (perspectiva) › .cubo (ângulo fixo) › 6 faces
    --------------------------------------------------------- */
 .cubo-cena {
-  --tamanho-cubo: 52px;
+  --tamanho-cubo: 72px;
   width: var(--tamanho-cubo);
   height: var(--tamanho-cubo);
-  perspective: 420px;
+  perspective: 700px;
   flex-shrink: 0;
-  cursor: pointer;
-}
-
-.cubo-inclinacao {
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1.2);
+  margin-right: 6px; /* espaço para a lateral que aparece à direita */
 }
 
 .cubo {
@@ -212,20 +205,9 @@ textarea:focus-visible,
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  animation: cubo-girar 16s linear infinite;
+  /* Ângulo fixo: leve o bastante para a logo continuar legível */
+  transform: rotateX(-14deg) rotateY(-20deg);
 }
-
-@keyframes cubo-girar {
-  from { transform: rotateX(-20deg) rotateY(0deg); }
-  to   { transform: rotateX(-20deg) rotateY(360deg); }
-}
-
-/* Hover/foco: o cubo para, se inclina para a frente e "salta" */
-.cubo-cena:hover .cubo,
-.cubo-cena:focus-visible .cubo { animation-play-state: paused; }
-.cubo-cena:hover .cubo-inclinacao,
-.cubo-cena:focus-visible .cubo-inclinacao { transform: rotateX(14deg) rotateY(-10deg) scale(1.12); }
-.cubo-cena:focus-visible { outline: 2px solid var(--cor-destaque); outline-offset: 6px; border-radius: 6px; }
 
 .cubo-face {
   position: absolute;
@@ -240,10 +222,13 @@ textarea:focus-visible,
   backface-visibility: hidden;
 }
 
-/* Frente e verso: a logo oficial */
+/* Frente e verso: a logo em alta resolução (recorte que amplia o texto
+   "Chay mdf"), ocupando a face inteira e sem sombra interna por cima */
 .cubo-face.face-frente,
 .cubo-face.face-tras {
-  background: #0b0b0b url("logo-chaymdf.png") center / 92% no-repeat;
+  background: #000 url("logo-cubo.png") center / 100% 100% no-repeat;
+  box-shadow: none;
+  border-color: rgba(245, 196, 0, 0.75);
 }
 /* Topo e base: chapa vista de cima (mais clara) */
 .cubo-face.face-topo,
@@ -958,11 +943,9 @@ body.arrastando-algo * { user-select: none !important; cursor: grabbing !importa
 
 @media (max-width: 520px) {
   .btn-tema .btn-tema-texto { display: none; }
-  .cubo-cena { --tamanho-cubo: 40px; }
+  .cubo-cena { --tamanho-cubo: 54px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-  /* Cubo parado em ângulo 3D, sem girar */
-  .cubo { animation: none; transform: rotateX(-20deg) rotateY(-32deg); }
 }

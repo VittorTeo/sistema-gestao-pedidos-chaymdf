@@ -19,6 +19,7 @@
 
   function lerTemaSalvo() {
     try {
+      // Só aceita os dois valores conhecidos: qualquer outra coisa vira "diurno"
       return localStorage.getItem(CHAVE_TEMA) === "noturno" ? "noturno" : "diurno";
     } catch (erro) {
       return "diurno"; // padrão quando o armazenamento não está disponível
@@ -53,49 +54,80 @@
   });
 
   /* =========================================================
+     CONSTANTES DO QUADRO
+     ========================================================= */
+  // Paleta harmônica para o indicador das colunas (funciona nos dois temas)
+  var PALETA = [
+    { nome: "Azul",     cor: "#3b6fb6" },
+    { nome: "Âmbar",    cor: "#e0a100" },
+    { nome: "Verde",    cor: "#2e9e64" },
+    { nome: "Vermelho", cor: "#d0453a" },
+    { nome: "Roxo",     cor: "#7c5cc4" },
+    { nome: "Ciano",    cor: "#1f9aa8" },
+    { nome: "Rosa",     cor: "#c94f8a" },
+    { nome: "Grafite",  cor: "#6b7380" }
+  ];
+  var COR_PADRAO = "#6b7380";
+
+  // Migração do formato antigo: as 3 colunas fixas viram documentos
+  // com os MESMOS IDs que os pedidos já usam no campo "status".
+  var COLUNAS_PADRAO = [
+    { id: "lancamento",  nome: "Lançamento",  cor: "#3b6fb6", ordem: 0 },
+    { id: "andamento",   nome: "Andamento",   cor: "#e0a100", ordem: 1 },
+    { id: "finalizados", nome: "Finalizados", cor: "#2e9e64", ordem: 2 }
+  ];
+
+  var MAX_COLUNAS = 20;
+  var MAX_NOME_COLUNA = 40;
+  var REGEX_ID = /^[A-Za-z0-9_-]{1,40}$/;  // IDs de documento aceitos
+  var REGEX_COR = /^#[0-9a-fA-F]{6}$/;     // só cores #RRGGBB (evita injeção de CSS)
+
+  // Ícones fixos (texto constante do código, nunca dado do usuário)
+  var ICONE_ALCA = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg>';
+  var ICONE_LAPIS = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20H8L18.5 9.5L14.5 5.5L4 16V20Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 7L17 11" stroke="currentColor" stroke-width="1.8"/></svg>';
+  var ICONE_MAIS = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+  /* =========================================================
      ESTADO
      ========================================================= */
   var pedidos = [];                 // preenchido em tempo real pelo Firestore
+  var colunas = [];                 // idem, já ordenadas por "ordem"
+  var carregou = { pedidos: false, colunas: false };
   var estadoConexao = "carregando"; // "carregando" | "ok" | "erro"
-  var colecaoPedidos = null;        // referência à coleção "pedidos" no Firestore
-  var pararEscuta = null;           // encerra o onSnapshot (usado ao sair)
-  var STATUS_VALIDOS = ["lancamento", "andamento", "finalizados"];
+  var colecaoPedidos = null;        // referência à coleção "pedidos"
+  var colecaoColunas = null;        // referência à coleção "colunas"
+  var paradasEscuta = [];           // encerram os onSnapshot (usado ao sair)
+  var migrandoColunas = false;
+
+  var arraste = null;               // estado do arraste em andamento (cards ou colunas)
+  var renderPendente = false;       // chegou atualização do banco durante um arraste
+  var focoPendente = null;          // seletor a focar depois de renderizar (teclado)
 
   /* =========================================================
      ELEMENTOS
      ========================================================= */
   var board = document.getElementById("board");
-  var listas = {
-    lancamento: document.querySelector('[data-lista="lancamento"]'),
-    andamento: document.querySelector('[data-lista="andamento"]'),
-    finalizados: document.querySelector('[data-lista="finalizados"]')
-  };
-  var contagens = {
-    lancamento: document.querySelector('[data-contagem="lancamento"]'),
-    andamento: document.querySelector('[data-contagem="andamento"]'),
-    finalizados: document.querySelector('[data-contagem="finalizados"]')
-  };
 
   var modalOverlay = document.getElementById("modalOverlay");
   var formComanda = document.getElementById("formComanda");
   var btnNovaComanda = document.getElementById("btnNovaComanda");
-  var btnFecharModalX = document.getElementById("btnFecharModalX");
-  var btnCancelar = document.getElementById("btnCancelar");
+
+  var modalColunaOverlay = document.getElementById("modalColunaOverlay");
+  var formColuna = document.getElementById("formColuna");
+  var campoColunaNome = document.getElementById("campoColunaNome");
+  var paletaCores = document.getElementById("paletaCores");
+  var btnExcluirColuna = document.getElementById("btnExcluirColuna");
+  var modalColunaTitulo = document.getElementById("modalColunaTitulo");
 
   var toast = document.getElementById("toast");
   var toastTexto = document.getElementById("toastTexto");
   var toastTimeout = null;
 
-  var mensagensVazio = {
-    lancamento: "Nenhum pedido em lançamento.<br>Clique em \"+ Nova Comanda\" para cadastrar.",
-    andamento: "Arraste um cartão aqui para<br>colocá-lo em produção.",
-    finalizados: "Os pedidos prontos para<br>entrega aparecem aqui."
-  };
-
   /* =========================================================
      PERSISTÊNCIA · CLOUD FIRESTORE
-     Coleção "pedidos": cada documento é um pedido com
-     { nome, descricao, quantidade, prazo, status, criadoEm }
+     Coleção "pedidos": { nome, descricao, quantidade, prazo, status, criadoEm }
+       → "status" guarda o ID da coluna em que o pedido está
+     Coleção "colunas": { nome, cor, ordem }
      ========================================================= */
   function iniciarApp() {
     if (typeof firebase === "undefined" || !window.FIREBASE_CONFIG) {
@@ -124,30 +156,63 @@
   }
 
   function iniciarFirestore() {
-    if (pararEscuta) return; // já conectado
-    colecaoPedidos = firebase.firestore().collection("pedidos");
+    if (paradasEscuta.length) return; // já conectado
+    var db = firebase.firestore();
+    colecaoPedidos = db.collection("pedidos");
+    colecaoColunas = db.collection("colunas");
 
     // Escuta em tempo real: roda agora e a cada mudança feita por QUALQUER usuário
-    pararEscuta = colecaoPedidos.onSnapshot(function (snapshot) {
+    paradasEscuta.push(colecaoColunas.onSnapshot(function (snapshot) {
+      // Formato antigo (sem coleção "colunas"): cria as 3 colunas padrão uma vez
+      if (snapshot.empty && !snapshot.metadata.fromCache) {
+        criarColunasPadrao();
+        return;
+      }
+      colunas = snapshot.docs.map(normalizarColuna).filter(Boolean);
+      colunas.sort(function (a, b) { return a.ordem - b.ordem || a.nome.localeCompare(b.nome); });
+      carregou.colunas = colunas.length > 0;
+      atualizarEstado();
+    }, falhaConexao));
+
+    paradasEscuta.push(colecaoPedidos.onSnapshot(function (snapshot) {
       // S3 · Documentos fora do formato são ignorados em vez de travar o quadro
       pedidos = snapshot.docs.map(normalizarPedido).filter(Boolean);
-      // Mais recentes primeiro
-      pedidos.sort(function (a, b) { return b.criadoEm - a.criadoEm; });
+      pedidos.sort(function (a, b) { return b.criadoEm - a.criadoEm; }); // mais recentes primeiro
+      carregou.pedidos = true;
+      atualizarEstado();
+    }, falhaConexao));
+  }
 
-      estadoConexao = "ok";
-      renderizarQuadro();
-    }, function (erro) {
-      falhaConexao(erro);
-    });
+  function atualizarEstado() {
+    if (carregou.pedidos && carregou.colunas) estadoConexao = "ok";
+    renderizarQuadro();
   }
 
   function pararFirestore() {
-    if (pararEscuta) pararEscuta();
-    pararEscuta = null;
+    paradasEscuta.forEach(function (parar) { parar(); });
+    paradasEscuta = [];
     colecaoPedidos = null;
+    colecaoColunas = null;
     pedidos = [];
+    colunas = [];
+    carregou = { pedidos: false, colunas: false };
     estadoConexao = "carregando";
+    cancelarArraste();
     renderizarQuadro();
+  }
+
+  // Migração automática: IDs fixos tornam a operação segura mesmo se
+  // dois computadores abrirem o sistema ao mesmo tempo (o "set" é idempotente).
+  function criarColunasPadrao() {
+    if (migrandoColunas) return;
+    migrandoColunas = true;
+    var lote = firebase.firestore().batch();
+    COLUNAS_PADRAO.forEach(function (c) {
+      lote.set(colecaoColunas.doc(c.id), { nome: c.nome, cor: c.cor, ordem: c.ordem });
+    });
+    lote.commit()
+      .catch(falhaConexao)
+      .then(function () { migrandoColunas = false; });
   }
 
   // S3 · Nunca confia no formato do que vem do banco
@@ -156,7 +221,7 @@
     var d = doc.data({ serverTimestamps: "estimate" }) || {};
 
     if (typeof d.nome !== "string" || typeof d.prazo !== "string" ||
-        STATUS_VALIDOS.indexOf(d.status) === -1) {
+        typeof d.status !== "string" || !REGEX_ID.test(d.status)) {
       console.warn("Pedido ignorado (formato inválido):", doc.id);
       return null;
     }
@@ -169,6 +234,20 @@
       prazo: d.prazo,
       status: d.status,
       criadoEm: (d.criadoEm && typeof d.criadoEm.toMillis === "function") ? d.criadoEm.toMillis() : 0
+    };
+  }
+
+  function normalizarColuna(doc) {
+    var d = doc.data() || {};
+    if (!REGEX_ID.test(doc.id) || typeof d.nome !== "string" || !d.nome.trim()) {
+      console.warn("Coluna ignorada (formato inválido):", doc.id);
+      return null;
+    }
+    return {
+      id: doc.id,
+      nome: d.nome.trim().slice(0, MAX_NOME_COLUNA),
+      cor: REGEX_COR.test(d.cor) ? d.cor : COR_PADRAO,
+      ordem: (typeof d.ordem === "number" && isFinite(d.ordem)) ? d.ordem : 0
     };
   }
 
@@ -192,87 +271,219 @@
   }
 
   /* =========================================================
+     CONSULTAS AO ESTADO
+     ========================================================= */
+  function buscarColuna(id) {
+    for (var i = 0; i < colunas.length; i++) {
+      if (colunas[i].id === id) return colunas[i];
+    }
+    return null;
+  }
+
+  // Pedido "órfão" (coluna apagada ou inexistente) aparece na primeira
+  // coluna em vez de sumir; ao ser movido, volta a ter uma coluna válida.
+  function colunaDoPedido(pedido) {
+    return buscarColuna(pedido.status) ? pedido.status : (colunas[0] && colunas[0].id);
+  }
+
+  function pedidosDaColuna(idColuna) {
+    return pedidos.filter(function (p) { return colunaDoPedido(p) === idColuna; });
+  }
+
+  /* =========================================================
      RENDERIZAÇÃO DO QUADRO
+     Tudo que vem do usuário (nomes, descrições, títulos de coluna)
+     entra no DOM por textContent — nunca por innerHTML.
      ========================================================= */
   function renderizarQuadro() {
-    Object.keys(listas).forEach(function (status) {
-      var lista = listas[status];
-      lista.innerHTML = "";
+    // Não redesenha no meio de um arraste: aplica quando a peça for solta
+    if (arraste && arraste.ativo) {
+      renderPendente = true;
+      return;
+    }
+    renderPendente = false;
 
-      // Enquanto carrega (ou se falhar), mostra um aviso em vez dos cartões
-      if (estadoConexao !== "ok") {
-        contagens[status].textContent = "–";
-        var aviso = document.createElement("div");
-        aviso.className = "coluna-vazia";
-        aviso.textContent = estadoConexao === "carregando"
-          ? "Carregando pedidos..."
-          : "Não foi possível carregar os pedidos.";
-        lista.appendChild(aviso);
-        return;
-      }
+    var rolagem = board.scrollLeft;
+    var foco = focoPendente || seletorDoFoco();
+    focoPendente = null;
+    board.textContent = "";
 
-      var pedidosDaColuna = pedidos.filter(function (p) { return p.status === status; });
-      contagens[status].textContent = pedidosDaColuna.length;
+    if (estadoConexao !== "ok") {
+      var aviso = criarElemento("div", "coluna-vazia quadro-aviso");
+      aviso.textContent = estadoConexao === "carregando"
+        ? "Carregando quadro..."
+        : "Não foi possível carregar os pedidos.";
+      board.appendChild(aviso);
+      return;
+    }
 
-      if (pedidosDaColuna.length === 0) {
-        var vazio = document.createElement("div");
-        vazio.className = "coluna-vazia";
-        vazio.innerHTML = mensagensVazio[status];
-        lista.appendChild(vazio);
-        return;
-      }
-
-      pedidosDaColuna.forEach(function (pedido) {
-        lista.appendChild(criarCartao(pedido));
-      });
+    colunas.forEach(function (coluna, indice) {
+      board.appendChild(criarColuna(coluna, pedidosDaColuna(coluna.id), indice === 0));
     });
+    board.appendChild(criarBotaoNovaColuna());
+
+    board.scrollLeft = rolagem;
+
+    // Devolve o foco ao mesmo card/botão (atualizações em tempo real não
+    // podem "roubar" o foco de quem usa o teclado)
+    if (foco) {
+      var alvo = board.querySelector(foco);
+      if (alvo) alvo.focus({ preventScroll: true });
+    }
+  }
+
+  // Descreve o elemento focado no quadro por um seletor estável (ID do documento)
+  function seletorDoFoco() {
+    var ativo = document.activeElement;
+    if (!ativo || !board.contains(ativo)) return null;
+    var cartao = ativo.closest(".cartao");
+    if (cartao) return '.cartao[data-id="' + CSS.escape(cartao.dataset.id) + '"]';
+    var coluna = ativo.closest(".coluna");
+    if (coluna) {
+      var classe = ativo.classList.contains("coluna-editar") ? ".coluna-editar" : ".coluna-alca";
+      return '.coluna[data-coluna="' + CSS.escape(coluna.dataset.coluna) + '"] ' + classe;
+    }
+    return ativo.classList.contains("coluna-nova") ? ".coluna-nova" : null;
+  }
+
+  function criarElemento(tag, classe) {
+    var el = document.createElement(tag);
+    if (classe) el.className = classe;
+    return el;
+  }
+
+  function criarColuna(coluna, lista, ehPrimeira) {
+    var secao = criarElemento("section", "coluna");
+    secao.dataset.coluna = coluna.id;
+    secao.style.setProperty("--cor-coluna", coluna.cor); // cor já validada (#RRGGBB)
+    secao.setAttribute("aria-label", "Coluna " + coluna.nome);
+
+    // ---- Cabeçalho: alça · indicador · título | contagem · editar ----
+    var cabecalho = criarElemento("div", "coluna-cabecalho");
+    var titulo = criarElemento("div", "coluna-titulo");
+
+    var alca = criarElemento("button", "coluna-alca");
+    alca.type = "button";
+    alca.innerHTML = ICONE_ALCA; // constante do código
+    alca.title = "Arraste para mover a coluna (ou use as setas ← →)";
+    alca.setAttribute("aria-label", "Mover coluna " + coluna.nome + " (setas esquerda e direita)");
+    alca.addEventListener("pointerdown", function (e) { prepararArraste(e, "coluna", coluna.id, secao); });
+    alca.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        moverColunaPorTeclado(coluna.id, e.key === "ArrowLeft" ? -1 : 1);
+      }
+    });
+
+    var indicador = criarElemento("span", "coluna-indicador");
+    var h2 = criarElemento("h2");
+    h2.textContent = coluna.nome;
+    h2.title = "Clique duas vezes para editar";
+    h2.addEventListener("dblclick", function () { abrirModalColuna(coluna); });
+
+    titulo.appendChild(alca);
+    titulo.appendChild(indicador);
+    titulo.appendChild(h2);
+
+    var acoes = criarElemento("div", "coluna-acoes");
+    var contagem = criarElemento("span", "coluna-contagem");
+    contagem.textContent = lista.length;
+    var editar = criarElemento("button", "coluna-editar");
+    editar.type = "button";
+    editar.innerHTML = ICONE_LAPIS; // constante do código
+    editar.title = "Editar nome e cor";
+    editar.setAttribute("aria-label", "Editar coluna " + coluna.nome);
+    editar.addEventListener("click", function () { abrirModalColuna(coluna); });
+    acoes.appendChild(contagem);
+    acoes.appendChild(editar);
+
+    cabecalho.appendChild(titulo);
+    cabecalho.appendChild(acoes);
+
+    // ---- Lista de cartões ----
+    var corpo = criarElemento("div", "coluna-lista");
+    if (lista.length === 0) {
+      var vazio = criarElemento("div", "coluna-vazia");
+      vazio.textContent = ehPrimeira
+        ? "Nenhum pedido aqui.\nClique em “+ Nova Comanda” para cadastrar."
+        : "Arraste um pedido\npara esta coluna.";
+      corpo.appendChild(vazio);
+    } else {
+      lista.forEach(function (pedido) { corpo.appendChild(criarCartao(pedido)); });
+    }
+
+    secao.appendChild(cabecalho);
+    secao.appendChild(corpo);
+    return secao;
+  }
+
+  function criarBotaoNovaColuna() {
+    var botao = criarElemento("button", "coluna-nova");
+    botao.type = "button";
+    botao.innerHTML = ICONE_MAIS; // constante do código
+    var texto = criarElemento("span");
+    texto.textContent = "Nova Coluna";
+    botao.appendChild(texto);
+    botao.addEventListener("click", function () { abrirModalColuna(null); });
+    return botao;
   }
 
   function criarCartao(pedido) {
-    var cartao = document.createElement("article");
-    cartao.className = "cartao";
-    cartao.draggable = true;
+    var cartao = criarElemento("article", "cartao");
     cartao.dataset.id = pedido.id;
+    cartao.tabIndex = 0;
     cartao.setAttribute("aria-roledescription", "cartão de pedido arrastável");
+    cartao.setAttribute("aria-label", pedido.nome + ". Use as setas esquerda e direita para mudar de coluna.");
 
-    cartao.innerHTML =
-      '<div class="cartao-topo">' +
-        '<span class="cartao-nome"></span>' +
-        '<button class="cartao-remover" type="button" title="Remover pedido" aria-label="Remover pedido">&times;</button>' +
-      '</div>' +
-      '<p class="cartao-descricao"></p>' +
-      '<div class="cartao-rodape">' +
-        '<span class="badge badge-qtd"></span>' +
-        '<span class="badge badge-prazo"></span>' +
-      '</div>';
+    var topo = criarElemento("div", "cartao-topo");
+    var nome = criarElemento("span", "cartao-nome");
+    var remover = criarElemento("button", "cartao-remover");
+    remover.type = "button";
+    remover.title = "Remover pedido";
+    remover.setAttribute("aria-label", "Remover pedido");
+    remover.textContent = "×";
+    topo.appendChild(nome);
+    topo.appendChild(remover);
 
-    // Inserção de texto via textContent (evita problemas de escaping/HTML)
-    cartao.querySelector(".cartao-nome").textContent = pedido.nome;
-    cartao.querySelector(".cartao-descricao").textContent = pedido.descricao;
-    cartao.querySelector(".badge-qtd").textContent = pedido.quantidade + "x peça(s)";
-    cartao.querySelector(".badge-prazo").textContent = pedido.prazo;
+    var descricao = criarElemento("p", "cartao-descricao");
+    var rodape = criarElemento("div", "cartao-rodape");
+    var qtd = criarElemento("span", "badge badge-qtd");
+    var prazo = criarElemento("span", "badge badge-prazo");
+    rodape.appendChild(qtd);
+    rodape.appendChild(prazo);
 
-    // Remover pedido
-    cartao.querySelector(".cartao-remover").addEventListener("click", function (evento) {
+    // Dados do usuário: sempre textContent
+    nome.textContent = pedido.nome;
+    descricao.textContent = pedido.descricao;
+    qtd.textContent = pedido.quantidade + "x peça(s)";
+    prazo.textContent = pedido.prazo;
+
+    cartao.appendChild(topo);
+    cartao.appendChild(descricao);
+    cartao.appendChild(rodape);
+
+    remover.addEventListener("click", function (evento) {
       evento.stopPropagation();
       removerPedido(pedido);
     });
 
-    // ---- Drag and Drop (HTML5 API) ----
-    cartao.addEventListener("dragstart", function (evento) {
-      evento.dataTransfer.setData("text/plain", pedido.id);
-      evento.dataTransfer.effectAllowed = "move";
-      // pequeno timeout para o estilo "arrastando" não sumir o cartão antes do navegador tirar o snapshot
-      setTimeout(function () { cartao.classList.add("arrastando"); }, 0);
-    });
-
-    cartao.addEventListener("dragend", function () {
-      cartao.classList.remove("arrastando");
+    // Arrastar (mouse, caneta ou toque longo) e teclado (setas)
+    cartao.addEventListener("pointerdown", function (e) { prepararArraste(e, "pedido", pedido.id, cartao); });
+    cartao.addEventListener("contextmenu", function (e) { if (arraste) e.preventDefault(); });
+    cartao.addEventListener("keydown", function (e) {
+      if (e.target !== cartao) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        moverPedidoPorTeclado(pedido, e.key === "ArrowLeft" ? -1 : 1);
+      }
     });
 
     return cartao;
   }
 
+  /* =========================================================
+     AÇÕES · PEDIDOS
+     ========================================================= */
   function removerPedido(pedido) {
     // O banco é compartilhado: confirma antes de apagar para todos
     if (!window.confirm("Remover o pedido \"" + pedido.nome + "\"? Esta ação não pode ser desfeita.")) return;
@@ -286,92 +497,307 @@
     // O quadro se atualiza sozinho pelo onSnapshot
   }
 
+  function moverPedido(idPedido, idColuna) {
+    var pedido = pedidos.find(function (p) { return p.id === idPedido; });
+    var coluna = buscarColuna(idColuna);
+    if (!pedido || !coluna || pedido.status === idColuna) return false;
+
+    pedido.status = idColuna; // resposta imediata na tela
+    colecaoPedidos.doc(idPedido).update({ status: idColuna })
+      .catch(function (erro) {
+        console.error("Erro ao mover:", erro);
+        exibirToast(mensagemDeErro(erro));
+      });
+    exibirToast("Pedido movido para \"" + coluna.nome + "\".");
+    return true;
+  }
+
+  function moverPedidoPorTeclado(pedido, direcao) {
+    var indice = colunas.findIndex(function (c) { return c.id === colunaDoPedido(pedido); });
+    var destino = colunas[indice + direcao];
+    if (!destino) return;
+    focoPendente = '.cartao[data-id="' + CSS.escape(pedido.id) + '"]';
+    moverPedido(pedido.id, destino.id);
+    renderizarQuadro();
+  }
+
   /* =========================================================
-     DRAG AND DROP — COLUNAS (destino)
+     AÇÕES · COLUNAS
      ========================================================= */
-  document.querySelectorAll(".coluna").forEach(function (coluna) {
-    var status = coluna.dataset.status;
-
-    coluna.addEventListener("dragover", function (evento) {
-      evento.preventDefault(); // necessário para permitir o "drop"
-      evento.dataTransfer.dropEffect = "move";
-      coluna.classList.add("drag-over");
-    });
-
-    coluna.addEventListener("dragleave", function (evento) {
-      // só remove o destaque se realmente saiu da coluna (não de um filho interno)
-      if (!coluna.contains(evento.relatedTarget)) {
-        coluna.classList.remove("drag-over");
+  function salvarOrdemColunas(idsEmOrdem) {
+    var lote = firebase.firestore().batch();
+    var mudou = false;
+    idsEmOrdem.forEach(function (id, indice) {
+      var coluna = buscarColuna(id);
+      if (coluna && coluna.ordem !== indice) {
+        coluna.ordem = indice; // resposta imediata na tela
+        lote.update(colecaoColunas.doc(id), { ordem: indice });
+        mudou = true;
       }
     });
+    if (!mudou) return false;
 
-    coluna.addEventListener("drop", function (evento) {
-      evento.preventDefault();
-      coluna.classList.remove("drag-over");
+    colunas.sort(function (a, b) { return a.ordem - b.ordem; });
+    lote.commit().catch(function (erro) {
+      console.error("Erro ao reordenar colunas:", erro);
+      exibirToast(mensagemDeErro(erro));
+    });
+    return true;
+  }
 
-      var id = evento.dataTransfer.getData("text/plain");
-      var pedido = pedidos.find(function (p) { return p.id === id; });
-      if (!pedido) return;
+  function moverColunaPorTeclado(idColuna, direcao) {
+    var ids = colunas.map(function (c) { return c.id; });
+    var de = ids.indexOf(idColuna);
+    var para = de + direcao;
+    if (de < 0 || para < 0 || para >= ids.length) return;
+    ids.splice(para, 0, ids.splice(de, 1)[0]);
+    focoPendente = '.coluna[data-coluna="' + CSS.escape(idColuna) + '"] .coluna-alca';
+    if (salvarOrdemColunas(ids)) {
+      renderizarQuadro();
+      exibirToast("Coluna movida.");
+    }
+  }
 
-      if (pedido.status !== status) {
-        colecaoPedidos.doc(id).update({ status: status })
-          .catch(function (erro) {
-            console.error("Erro ao mover:", erro);
-            exibirToast(mensagemDeErro(erro));
-          });
-        exibirToast("Pedido movido para \"" + rotuloStatus(status) + "\".");
+  /* =========================================================
+     ARRASTAR E SOLTAR COM EFEITO 3D (Pointer Events)
+     Funciona com mouse, caneta e toque (toque longo nos cards).
+     O original vira um "encaixe" tracejado e uma cópia levantada
+     (fantasma) segue o ponteiro, inclinando conforme a velocidade.
+     ========================================================= */
+  var LIMIAR_MOUSE = 5;      // px antes de começar a arrastar com o mouse
+  var ESPERA_TOQUE = 280;    // ms de toque parado para "pegar" um card no celular
+  var LIMIAR_TOQUE = 8;      // px: se o dedo andar antes disso, é rolagem
+
+  function prepararArraste(evento, tipo, id, elemento) {
+    if (arraste || evento.button !== 0) return;
+    if (tipo === "pedido" && evento.target.closest("button")) return; // ex.: botão remover
+
+    var toqueComEspera = evento.pointerType === "touch" && tipo === "pedido";
+    if (evento.pointerType !== "touch") evento.preventDefault(); // evita selecionar texto
+
+    arraste = {
+      tipo: tipo, id: id, origem: elemento, ativo: false,
+      toqueComEspera: toqueComEspera, pointerId: evento.pointerId,
+      x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY,
+      ultimoX: evento.clientX, inclinacao: 0, alvo: null, fantasma: null, timer: null
+    };
+
+    if (toqueComEspera) {
+      arraste.timer = setTimeout(function () {
+        if (arraste && !arraste.ativo) ativarArraste();
+      }, ESPERA_TOQUE);
+    }
+
+    document.addEventListener("pointermove", aoMoverPonteiro);
+    document.addEventListener("pointerup", aoSoltarPonteiro);
+    document.addEventListener("pointercancel", cancelarArraste);
+  }
+
+  function aoMoverPonteiro(evento) {
+    if (!arraste || evento.pointerId !== arraste.pointerId) return;
+    arraste.x = evento.clientX;
+    arraste.y = evento.clientY;
+
+    if (!arraste.ativo) {
+      var distancia = Math.hypot(arraste.x - arraste.x0, arraste.y - arraste.y0);
+      if (arraste.toqueComEspera) {
+        if (distancia > LIMIAR_TOQUE) cancelarArraste(); // o usuário está rolando a tela
+        return;
       }
+      if (distancia < LIMIAR_MOUSE) return;
+      ativarArraste();
+    }
+
+    moverFantasma();
+    rolarQuadroNasBordas();
+    atualizarAlvo();
+  }
+
+  function ativarArraste() {
+    var origem = arraste.origem;
+    var ret = origem.getBoundingClientRect();
+    arraste.ativo = true;
+    arraste.desvioX = arraste.x0 - ret.left;
+    arraste.desvioY = arraste.y0 - ret.top;
+
+    // Cópia "levantada" da peça (estilos aplicados via CSSOM: compatível com a CSP)
+    var fantasma = origem.cloneNode(true);
+    fantasma.classList.add("fantasma-arraste", arraste.tipo === "coluna" ? "fantasma-coluna" : "fantasma-pedido");
+    fantasma.setAttribute("aria-hidden", "true");
+    fantasma.removeAttribute("tabindex");
+    fantasma.style.width = ret.width + "px";
+    fantasma.style.height = ret.height + "px";
+    fantasma.style.left = ret.left + "px";
+    fantasma.style.top = ret.top + "px";
+    if (arraste.tipo === "coluna") {
+      var coluna = buscarColuna(arraste.id);
+      if (coluna) fantasma.style.setProperty("--cor-coluna", coluna.cor);
+    }
+    document.body.appendChild(fantasma);
+    arraste.fantasma = fantasma;
+
+    origem.classList.add("placeholder-arraste");
+    document.body.classList.add("arrastando-algo");
+    if (arraste.toqueComEspera && navigator.vibrate) navigator.vibrate(12);
+
+    // No quadro seguinte, "levanta" a peça (a transição do CSS anima a inclinação)
+    requestAnimationFrame(function () {
+      if (arraste && arraste.fantasma === fantasma) fantasma.classList.add("levantado");
+    });
+  }
+
+  function moverFantasma() {
+    var f = arraste.fantasma;
+    f.style.left = (arraste.x - arraste.desvioX) + "px";
+    f.style.top = (arraste.y - arraste.desvioY) + "px";
+
+    // Inclinação física: acompanha a velocidade horizontal e volta ao repouso
+    var velocidade = arraste.x - arraste.ultimoX;
+    arraste.ultimoX = arraste.x;
+    arraste.inclinacao = Math.max(-9, Math.min(9, arraste.inclinacao * 0.75 + velocidade * 0.6));
+    f.style.setProperty("--inclinacao", (2 + arraste.inclinacao).toFixed(1) + "deg");
+  }
+
+  function rolarQuadroNasBordas() {
+    var ret = board.getBoundingClientRect();
+    var margem = 60;
+    if (arraste.x > ret.right - margem) board.scrollLeft += 16;
+    else if (arraste.x < ret.left + margem) board.scrollLeft -= 16;
+  }
+
+  function atualizarAlvo() {
+    if (arraste.tipo === "pedido") {
+      // O fantasma ignora o ponteiro (pointer-events: none), então
+      // elementFromPoint encontra a coluna que está embaixo dele
+      var sob = document.elementFromPoint(arraste.x, arraste.y);
+      var coluna = sob && sob.closest(".board .coluna");
+      if (coluna !== arraste.alvo) {
+        if (arraste.alvo) arraste.alvo.classList.remove("drag-over");
+        if (coluna) coluna.classList.add("drag-over");
+        arraste.alvo = coluna;
+      }
+      return;
+    }
+
+    // Coluna: reordena ao vivo, encaixando antes da primeira coluna cujo
+    // meio esteja à direita do ponteiro
+    var outras = Array.prototype.filter.call(board.querySelectorAll(".coluna"), function (c) {
+      return c !== arraste.origem;
+    });
+    var referencia = board.querySelector(".coluna-nova");
+    for (var i = 0; i < outras.length; i++) {
+      var r = outras[i].getBoundingClientRect();
+      if (arraste.x < r.left + r.width / 2) { referencia = outras[i]; break; }
+    }
+    if (arraste.origem.nextElementSibling !== referencia) {
+      board.insertBefore(arraste.origem, referencia);
+    }
+  }
+
+  function aoSoltarPonteiro(evento) {
+    if (!arraste || evento.pointerId !== arraste.pointerId) return;
+    var dados = arraste;
+    var estavaAtivo = dados.ativo;
+    var alvo = dados.alvo;
+    var novaOrdem = dados.tipo === "coluna"
+      ? Array.prototype.map.call(board.querySelectorAll(".coluna"), function (c) { return c.dataset.coluna; })
+      : null;
+
+    encerrarArraste();
+    if (!estavaAtivo) return; // foi só um clique
+
+    if (dados.tipo === "pedido" && alvo) {
+      moverPedido(dados.id, alvo.dataset.coluna);
+    } else if (dados.tipo === "coluna" && novaOrdem) {
+      if (salvarOrdemColunas(novaOrdem)) exibirToast("Coluna movida.");
+    }
+    renderizarQuadro();
+  }
+
+  function cancelarArraste() {
+    if (!arraste) return;
+    var estavaAtivo = arraste.ativo;
+    encerrarArraste();
+    if (estavaAtivo) renderizarQuadro(); // desfaz a reordenação ao vivo
+  }
+
+  function encerrarArraste() {
+    document.removeEventListener("pointermove", aoMoverPonteiro);
+    document.removeEventListener("pointerup", aoSoltarPonteiro);
+    document.removeEventListener("pointercancel", cancelarArraste);
+    if (!arraste) return;
+    clearTimeout(arraste.timer);
+    if (arraste.fantasma) arraste.fantasma.remove();
+    if (arraste.alvo) arraste.alvo.classList.remove("drag-over");
+    arraste.origem.classList.remove("placeholder-arraste");
+    document.body.classList.remove("arrastando-algo");
+    arraste = null;
+  }
+
+  // No celular, impede a tela de rolar enquanto um card está "levantado"
+  document.addEventListener("touchmove", function (evento) {
+    if (arraste && arraste.ativo) evento.preventDefault();
+  }, { passive: false });
+
+  /* =========================================================
+     MODAIS (genéricos)
+     ========================================================= */
+  function abrirOverlay(overlay, campoFoco) {
+    overlay.classList.add("aberto");
+    document.body.style.overflow = "hidden";
+    if (campoFoco) setTimeout(function () { campoFoco.focus(); }, 150);
+  }
+
+  function fecharOverlay(overlay) {
+    overlay.classList.remove("aberto");
+    if (!document.querySelector(".modal-overlay.aberto")) document.body.style.overflow = "";
+  }
+
+  function fecharModais() {
+    document.querySelectorAll(".modal-overlay.aberto").forEach(fecharOverlay);
+  }
+
+  document.querySelectorAll(".modal-overlay").forEach(function (overlay) {
+    // Fecha ao clicar fora do conteúdo do modal
+    overlay.addEventListener("click", function (evento) {
+      if (evento.target === overlay) fecharOverlay(overlay);
+    });
+    // Botões "×" e "Cancelar"
+    overlay.querySelectorAll("[data-fechar]").forEach(function (botao) {
+      botao.addEventListener("click", function () { fecharOverlay(overlay); });
     });
   });
 
-  function rotuloStatus(status) {
-    return { lancamento: "Lançamento", andamento: "Andamento", finalizados: "Finalizados" }[status] || status;
+  // ESC: cancela um arraste ou fecha o modal aberto
+  document.addEventListener("keydown", function (evento) {
+    if (evento.key !== "Escape") return;
+    if (arraste) { cancelarArraste(); return; }
+    fecharModais();
+  });
+
+  function limparErrosFormulario(form) {
+    form.querySelectorAll(".campo").forEach(function (campo) {
+      campo.classList.remove("invalido");
+    });
+  }
+
+  function marcarInvalido(nomeCampo) {
+    var campo = document.querySelector('[data-campo="' + nomeCampo + '"]');
+    if (campo) campo.classList.add("invalido");
   }
 
   /* =========================================================
      MODAL · NOVA COMANDA
      ========================================================= */
-  function abrirModal() {
-    modalOverlay.classList.add("aberto");
-    document.body.style.overflow = "hidden";
-    limparErrosFormulario();
+  btnNovaComanda.addEventListener("click", function () {
+    limparErrosFormulario(formComanda);
     formComanda.reset();
-    setTimeout(function () { document.getElementById("campoNome").focus(); }, 150);
-  }
-
-  function fecharModal() {
-    modalOverlay.classList.remove("aberto");
-    document.body.style.overflow = "";
-  }
-
-  btnNovaComanda.addEventListener("click", abrirModal);
-  btnFecharModalX.addEventListener("click", fecharModal);
-  btnCancelar.addEventListener("click", fecharModal);
-
-  // Fecha ao clicar fora do conteúdo do modal
-  modalOverlay.addEventListener("click", function (evento) {
-    if (evento.target === modalOverlay) fecharModal();
+    abrirOverlay(modalOverlay, document.getElementById("campoNome"));
   });
 
-  // Fecha com a tecla ESC
-  document.addEventListener("keydown", function (evento) {
-    if (evento.key === "Escape" && modalOverlay.classList.contains("aberto")) {
-      fecharModal();
-    }
-  });
-
-  function limparErrosFormulario() {
-    document.querySelectorAll(".campo").forEach(function (campo) {
-      campo.classList.remove("invalido");
-    });
-  }
-
-  /* =========================================================
-     VALIDAÇÃO E SUBMISSÃO DO FORMULÁRIO
-     ========================================================= */
   formComanda.addEventListener("submit", function (evento) {
     evento.preventDefault();
-    limparErrosFormulario();
+    limparErrosFormulario(formComanda);
 
     var nome = document.getElementById("campoNome").value.trim();
     var descricao = document.getElementById("campoDescricao").value.trim();
@@ -388,7 +814,8 @@
 
     if (!valido) return;
 
-    if (!colecaoPedidos) {
+    var primeira = colunas[0];
+    if (!colecaoPedidos || !primeira) {
       exibirToast("Sem conexão com o banco de dados.");
       return;
     }
@@ -398,7 +825,7 @@
       descricao: descricao,
       quantidade: quantidade,
       prazo: prazo,
-      status: "lancamento", // toda nova comanda entra em Lançamento
+      status: primeira.id, // toda nova comanda entra na primeira coluna
       criadoEm: firebase.firestore.FieldValue.serverTimestamp()
     }).catch(function (erro) {
       console.error("Erro ao salvar:", erro);
@@ -406,17 +833,112 @@
     });
 
     // O Firestore mostra o cartão na hora (antes mesmo da confirmação do servidor)
-    fecharModal();
-    exibirToast("Comanda \"" + nome + "\" criada em Lançamento.");
+    fecharOverlay(modalOverlay);
+    exibirToast("Comanda \"" + nome + "\" criada em \"" + primeira.nome + "\".");
   });
 
-  function marcarInvalido(nomeCampo) {
-    var campo = document.querySelector('[data-campo="' + nomeCampo + '"]');
-    if (campo) campo.classList.add("invalido");
+  /* =========================================================
+     MODAL · NOVA COLUNA / EDITAR COLUNA
+     ========================================================= */
+  var colunaEditando = null;   // null = criando uma coluna nova
+  var corSelecionada = PALETA[0].cor;
+
+  PALETA.forEach(function (item) {
+    var amostra = criarElemento("button", "amostra-cor");
+    amostra.type = "button";
+    amostra.dataset.cor = item.cor;
+    amostra.title = item.nome;
+    amostra.setAttribute("role", "radio");
+    amostra.setAttribute("aria-label", item.nome);
+    amostra.style.setProperty("--cor-amostra", item.cor);
+    amostra.addEventListener("click", function () { selecionarCor(item.cor); });
+    paletaCores.appendChild(amostra);
+  });
+
+  function selecionarCor(cor) {
+    corSelecionada = REGEX_COR.test(cor) ? cor : COR_PADRAO;
+    paletaCores.querySelectorAll(".amostra-cor").forEach(function (amostra) {
+      amostra.setAttribute("aria-checked", amostra.dataset.cor === corSelecionada ? "true" : "false");
+    });
   }
 
+  // Sugere uma cor que ainda não está em uso
+  function proximaCorLivre() {
+    var usadas = colunas.map(function (c) { return c.cor; });
+    var livre = PALETA.find(function (p) { return usadas.indexOf(p.cor) === -1; });
+    return (livre || PALETA[colunas.length % PALETA.length]).cor;
+  }
+
+  function abrirModalColuna(coluna) {
+    if (estadoConexao !== "ok") return;
+    colunaEditando = coluna || null;
+    limparErrosFormulario(formColuna);
+    modalColunaTitulo.textContent = coluna ? "Editar Coluna" : "Nova Coluna";
+    campoColunaNome.value = coluna ? coluna.nome : "";
+    selecionarCor(coluna ? coluna.cor : proximaCorLivre());
+    btnExcluirColuna.hidden = !coluna;
+    abrirOverlay(modalColunaOverlay, campoColunaNome);
+  }
+
+  formColuna.addEventListener("submit", function (evento) {
+    evento.preventDefault();
+    limparErrosFormulario(formColuna);
+
+    var nome = campoColunaNome.value.trim();
+    if (!nome || nome.length > MAX_NOME_COLUNA) {
+      marcarInvalido("colunaNome");
+      return;
+    }
+
+    var promessa, mensagem;
+    if (colunaEditando) {
+      promessa = colecaoColunas.doc(colunaEditando.id).update({ nome: nome, cor: corSelecionada });
+      mensagem = "Coluna \"" + nome + "\" atualizada.";
+    } else {
+      if (colunas.length >= MAX_COLUNAS) {
+        exibirToast("Limite de " + MAX_COLUNAS + " colunas atingido.");
+        return;
+      }
+      var maiorOrdem = colunas.reduce(function (m, c) { return Math.max(m, c.ordem); }, -1);
+      promessa = colecaoColunas.add({ nome: nome, cor: corSelecionada, ordem: maiorOrdem + 1 });
+      mensagem = "Coluna \"" + nome + "\" criada.";
+    }
+
+    promessa.catch(function (erro) {
+      console.error("Erro ao salvar coluna:", erro);
+      exibirToast(mensagemDeErro(erro));
+    });
+    fecharOverlay(modalColunaOverlay);
+    exibirToast(mensagem);
+  });
+
+  btnExcluirColuna.addEventListener("click", function () {
+    var coluna = colunaEditando;
+    if (!coluna) return;
+
+    // Integridade: nunca deixa pedidos sem coluna nem o quadro sem colunas
+    var quantidade = pedidosDaColuna(coluna.id).length;
+    if (quantidade > 0) {
+      exibirToast("Mova os " + quantidade + " pedido(s) desta coluna antes de excluí-la.");
+      return;
+    }
+    if (colunas.length <= 1) {
+      exibirToast("O quadro precisa de pelo menos uma coluna.");
+      return;
+    }
+    if (!window.confirm("Excluir a coluna \"" + coluna.nome + "\"?")) return;
+
+    colecaoColunas.doc(coluna.id).delete()
+      .then(function () { exibirToast("Coluna excluída."); })
+      .catch(function (erro) {
+        console.error("Erro ao excluir coluna:", erro);
+        exibirToast(mensagemDeErro(erro));
+      });
+    fecharOverlay(modalColunaOverlay);
+  });
+
   /* =========================================================
-     MÁSCARA DE DATA · DD/MM/AAAA
+     MÁSCARA DE DATA · DD/MM/AAAA HH:MM
      ========================================================= */
   var campoPrazo = document.getElementById("campoPrazo");
 
@@ -472,7 +994,7 @@
   var btnSair = document.getElementById("btnSair");
 
   function mostrarLogin() {
-    fecharModal();
+    fecharModais();
     telaLogin.hidden = false;
     btnSair.hidden = true;
     loginErro.textContent = "";
@@ -549,7 +1071,7 @@
   /* =========================================================
      INICIALIZAÇÃO
      ========================================================= */
-  renderizarQuadro();  // mostra "Carregando pedidos..."
+  renderizarQuadro();  // mostra "Carregando quadro..."
   iniciarApp();        // inicia o Firebase, pede login e conecta ao banco
 
 })();

@@ -1,0 +1,15 @@
+{
+  "name": "chaymdf-testes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Testes automatizados de interface do Sistema de Gestão de Pedidos ChayMDF",
+  "scripts": {
+    "test": "node teste-kanban.js && node teste-login.js",
+    "teste:kanban": "node teste-kanban.js",
+    "teste:login": "node teste-login.js",
+    "servidor": "node servidor-local.js"
+  },
+  "devDependencies": {
+    "puppeteer-core": "23.11.1"
+  }
+}

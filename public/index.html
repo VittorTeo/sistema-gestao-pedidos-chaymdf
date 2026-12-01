@@ -15,7 +15,19 @@
        ========================================================= -->
   <header class="app-header">
     <div class="marca">
-      <img class="marca-logo" src="logo-chaymdf.png" alt="Logo ChayMDF" width="60" height="60">
+      <!-- Cubo 3D da marca (CSS puro): um bloco de MDF com a logo -->
+      <div class="cubo-cena" role="img" aria-label="Logo ChayMDF" tabindex="0">
+        <div class="cubo-inclinacao">
+          <div class="cubo">
+            <span class="cubo-face face-frente"></span>
+            <span class="cubo-face face-tras"></span>
+            <span class="cubo-face face-direita"></span>
+            <span class="cubo-face face-esquerda"></span>
+            <span class="cubo-face face-topo"></span>
+            <span class="cubo-face face-base"></span>
+          </div>
+        </div>
+      </div>
       <div class="marca-textos">
         <h1>Sistema de Gestão de Pedidos - ChayMDF</h1>
         <p>Corte e peças em MDF · painel de produção</p>
@@ -55,42 +67,8 @@
        QUADRO KANBAN
        ========================================================= -->
   <main class="board-wrap">
-    <div class="board" id="board">
-
-      <section class="coluna" data-status="lancamento">
-        <div class="coluna-cabecalho">
-          <div class="coluna-titulo">
-            <span class="coluna-ponto"></span>
-            <h2>Lançamento</h2>
-          </div>
-          <span class="coluna-contagem" data-contagem="lancamento">0</span>
-        </div>
-        <div class="coluna-lista" data-lista="lancamento"></div>
-      </section>
-
-      <section class="coluna" data-status="andamento">
-        <div class="coluna-cabecalho">
-          <div class="coluna-titulo">
-            <span class="coluna-ponto"></span>
-            <h2>Andamento</h2>
-          </div>
-          <span class="coluna-contagem" data-contagem="andamento">0</span>
-        </div>
-        <div class="coluna-lista" data-lista="andamento"></div>
-      </section>
-
-      <section class="coluna" data-status="finalizados">
-        <div class="coluna-cabecalho">
-          <div class="coluna-titulo">
-            <span class="coluna-ponto"></span>
-            <h2>Finalizados</h2>
-          </div>
-          <span class="coluna-contagem" data-contagem="finalizados">0</span>
-        </div>
-        <div class="coluna-lista" data-lista="finalizados"></div>
-      </section>
-
-    </div>
+    <!-- As colunas são criadas pelo script.js a partir do banco (coleção "colunas") -->
+    <div class="board" id="board"></div>
   </main>
 
   <!-- =========================================================
@@ -100,7 +78,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
       <div class="modal-cabecalho">
         <h2 id="modalTitulo">Nova Comanda</h2>
-        <button class="modal-fechar" id="btnFecharModalX" type="button" aria-label="Fechar">&times;</button>
+        <button class="modal-fechar" id="btnFecharModalX" type="button" data-fechar aria-label="Fechar">&times;</button>
       </div>
 
       <form id="formComanda" novalidate>
@@ -135,8 +113,42 @@
         </div>
 
         <div class="modal-rodape">
-          <button type="button" class="btn-secundario" id="btnCancelar">Cancelar</button>
+          <button type="button" class="btn-secundario" id="btnCancelar" data-fechar>Cancelar</button>
           <button type="submit" class="btn-salvar">Salvar Comanda</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL · NOVA COLUNA / EDITAR COLUNA
+       ========================================================= -->
+  <div class="modal-overlay" id="modalColunaOverlay">
+    <div class="modal modal-pequeno" role="dialog" aria-modal="true" aria-labelledby="modalColunaTitulo">
+      <div class="modal-cabecalho">
+        <h2 id="modalColunaTitulo">Nova Coluna</h2>
+        <button class="modal-fechar" type="button" data-fechar aria-label="Fechar">&times;</button>
+      </div>
+
+      <form id="formColuna" novalidate>
+        <div class="modal-corpo">
+          <div class="campo" data-campo="colunaNome">
+            <label for="campoColunaNome">Nome da coluna <span class="obrigatorio">*</span></label>
+            <input type="text" id="campoColunaNome" name="colunaNome" maxlength="40" autocomplete="off" placeholder="Ex: Corte, Acabamento, Entrega">
+            <span class="campo-erro">Informe um nome (até 40 caracteres).</span>
+          </div>
+
+          <fieldset class="campo campo-cores">
+            <legend>Cor do indicador</legend>
+            <div class="paleta" id="paletaCores" role="radiogroup" aria-label="Cor da coluna"></div>
+          </fieldset>
+        </div>
+
+        <div class="modal-rodape">
+          <button type="button" class="btn-perigo" id="btnExcluirColuna" hidden>Excluir coluna</button>
+          <span class="espacador"></span>
+          <button type="button" class="btn-secundario" data-fechar>Cancelar</button>
+          <button type="submit" class="btn-salvar">Salvar</button>
         </div>
       </form>
     </div>

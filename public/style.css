@@ -47,9 +47,12 @@
   --cor-botao-secundario: #e4e7eb;
   --cor-botao-secundario-hover: #d3d7dd;
 
-  --status-lancamento: #2f5d8a;
-  --status-andamento: #d99a00;
-  --status-finalizados: #2e8b57;
+  /* Profundidade 3D / tátil: "borda inferior" das peças */
+  --cor-destaque-borda: #b38f00;
+  --cor-borda-3d: #b3b9c2;
+  --cor-botao-secundario-borda: #bcc2ca;
+  --sombra-levantado: 0 22px 44px rgba(15, 17, 20, 0.28), 0 8px 14px rgba(15, 17, 20, 0.18);
+
   --prazo-fundo: #fff3c4;
   --prazo-texto: #6b5300;
   --prazo-ok-fundo: #dff2e6;
@@ -113,9 +116,11 @@
   --cor-botao-secundario: #3a3f49;
   --cor-botao-secundario-hover: #474d58;
 
-  --status-lancamento: #4a7fb5;  /* azul clássico dos uniformes antigos */
-  --status-andamento: #ffb300;
-  --status-finalizados: #3fae74;
+  --cor-destaque-borda: #a36f00;
+  --cor-borda-3d: #121419;
+  --cor-botao-secundario-borda: #24272e;
+  --sombra-levantado: 0 22px 44px rgba(0, 0, 0, 0.65), 0 8px 14px rgba(0, 0, 0, 0.45);
+
   --prazo-fundo: rgba(255, 179, 0, 0.15);
   --prazo-texto: #ffcf66;
   --prazo-ok-fundo: rgba(63, 174, 116, 0.16);
@@ -179,16 +184,79 @@ textarea:focus-visible,
   gap: 14px;
 }
 
-/* Logo oficial: altura fixa, largura proporcional (não distorce) */
-.marca-logo {
-  height: 60px;
-  width: auto;
-  object-fit: contain;
+/* ---------------------------------------------------------
+   CUBO 3D DA MARCA (CSS puro)
+   Um bloco de MDF minimalista: frente e verso com a logo,
+   laterais com "camadas" de chapa. Três níveis:
+   .cubo-cena (perspectiva) › .cubo-inclinacao (reage ao hover)
+   › .cubo (gira sozinho)
+   --------------------------------------------------------- */
+.cubo-cena {
+  --tamanho-cubo: 52px;
+  width: var(--tamanho-cubo);
+  height: var(--tamanho-cubo);
+  perspective: 420px;
   flex-shrink: 0;
-  display: block;
-  border-radius: 50%;                       /* logo circular */
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 8px rgba(0, 0, 0, 0.35); /* aro sutil */
+  cursor: pointer;
 }
+
+.cubo-inclinacao {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1.2);
+}
+
+.cubo {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: cubo-girar 16s linear infinite;
+}
+
+@keyframes cubo-girar {
+  from { transform: rotateX(-20deg) rotateY(0deg); }
+  to   { transform: rotateX(-20deg) rotateY(360deg); }
+}
+
+/* Hover/foco: o cubo para, se inclina para a frente e "salta" */
+.cubo-cena:hover .cubo,
+.cubo-cena:focus-visible .cubo { animation-play-state: paused; }
+.cubo-cena:hover .cubo-inclinacao,
+.cubo-cena:focus-visible .cubo-inclinacao { transform: rotateX(14deg) rotateY(-10deg) scale(1.12); }
+.cubo-cena:focus-visible { outline: 2px solid var(--cor-destaque); outline-offset: 6px; border-radius: 6px; }
+
+.cubo-face {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(245, 196, 0, 0.55);
+  border-radius: 4px;
+  /* "Chapas de MDF" empilhadas: linhas douradas finas sobre grafite */
+  background:
+    repeating-linear-gradient(180deg, transparent 0 7px, rgba(245, 196, 0, 0.22) 7px 8px),
+    linear-gradient(160deg, #3a3326, #16130e);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.55);
+  backface-visibility: hidden;
+}
+
+/* Frente e verso: a logo oficial */
+.cubo-face.face-frente,
+.cubo-face.face-tras {
+  background: #0b0b0b url("logo-chaymdf.png") center / 92% no-repeat;
+}
+/* Topo e base: chapa vista de cima (mais clara) */
+.cubo-face.face-topo,
+.cubo-face.face-base {
+  background: linear-gradient(135deg, #6a5a3a, #2b2418);
+}
+
+.face-frente  { transform: translateZ(calc(var(--tamanho-cubo) / 2)); }
+.face-tras    { transform: rotateY(180deg) translateZ(calc(var(--tamanho-cubo) / 2)); }
+.face-direita { transform: rotateY(90deg)  translateZ(calc(var(--tamanho-cubo) / 2)); }
+.face-esquerda{ transform: rotateY(-90deg) translateZ(calc(var(--tamanho-cubo) / 2)); }
+.face-topo    { transform: rotateX(90deg)  translateZ(calc(var(--tamanho-cubo) / 2)); }
+.face-base    { transform: rotateX(-90deg) translateZ(calc(var(--tamanho-cubo) / 2)); }
 
 /* Linha fina separando a logo do título */
 .marca-textos {
@@ -226,12 +294,16 @@ textarea:focus-visible,
   font-size: 0.85rem;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
 }
 .btn-tema:hover {
   background: rgba(255, 255, 255, 0.08);
   border-color: var(--cor-destaque);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
 }
+.btn-tema:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45); }
 .btn-tema svg { width: 18px; height: 18px; }
 /* Mostra a lua no modo diurno e o sol no modo noturno */
 .btn-tema .icone-sol { display: none; }
@@ -248,12 +320,19 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  box-shadow: var(--sombra-destaque);
-  transition: background 0.15s ease, transform 0.1s ease;
+  box-shadow: 0 4px 0 var(--cor-destaque-borda), var(--sombra-destaque);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
   white-space: nowrap;
 }
-.btn-primario:hover { background: var(--cor-destaque-hover); transform: translateY(-1px); }
-.btn-primario:active { transform: translateY(0); }
+.btn-primario:hover {
+  background: var(--cor-destaque-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--cor-destaque-borda), var(--sombra-destaque);
+}
+.btn-primario:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--cor-destaque-borda);
+}
 .btn-primario svg { width: 18px; height: 18px; }
 
 /* =========================================================
@@ -261,61 +340,140 @@ textarea:focus-visible,
    ========================================================= */
 .board-wrap {
   padding: clamp(16px, 3vw, 32px);
-  max-width: 1400px;
-  margin: 0 auto;
+  /* Sem largura máxima: telas largas mostram mais colunas lado a lado */
 }
 
+/* Colunas dinâmicas: dividem o espaço quando são poucas e
+   rolam na horizontal quando são muitas */
 .board {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(280px, 1fr));
+  display: flex;
   gap: 20px;
-  align-items: start;
+  align-items: flex-start;
+  overflow-x: auto;
+  padding: 6px 4px 18px; /* espaço para sombras e para a "borda 3D" */
+  scroll-snap-type: x proximity;
 }
 
 .coluna {
+  --cor-coluna: #6b7380; /* sobrescrita pelo JS com a cor escolhida */
+  flex: 1 0 280px;
+  max-width: 380px;
+  scroll-snap-align: start;
   background: var(--cor-estrutura);
   border: 1px solid var(--cor-borda);
+  border-top: 4px solid var(--cor-coluna);
   border-radius: 14px;
   display: flex;
   flex-direction: column;
   min-height: 60vh;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  /* Profundidade: borda inferior espessa + sombra suave */
+  box-shadow: 0 5px 0 var(--cor-borda-3d), 0 10px 24px rgba(0, 0, 0, 0.08);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.2s ease;
 }
 
 .coluna.drag-over {
   background: var(--cor-destaque-suave);
   border-color: var(--cor-destaque);
+  border-top-color: var(--cor-coluna);
 }
 
 .coluna-cabecalho {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 16px 12px;
+  gap: 8px;
+  padding: 12px 10px 12px 8px;
   border-bottom: 2px solid var(--cor-borda);
 }
 
 .coluna-titulo {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
 }
 
-.coluna-ponto {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+/* Alça para arrastar a coluna inteira */
+.coluna-alca {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--cor-texto-suave);
+  cursor: grab;
+  touch-action: none;
   flex-shrink: 0;
 }
-.coluna[data-status="lancamento"] .coluna-ponto { background: var(--status-lancamento); }
-.coluna[data-status="andamento"] .coluna-ponto { background: var(--status-andamento); }
-.coluna[data-status="finalizados"] .coluna-ponto { background: var(--status-finalizados); }
+.coluna-alca:hover { background: var(--cor-cartao); color: var(--cor-texto); }
+.coluna-alca:active { cursor: grabbing; }
+.coluna-alca svg { width: 14px; height: 14px; }
+
+/* Barra vertical colorida à esquerda do título */
+.coluna-indicador {
+  width: 5px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--cor-coluna);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
+}
 
 .coluna-titulo h2 {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--cor-texto);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
 }
+
+.coluna-acoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.coluna-editar {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cor-texto-suave);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.coluna-editar:hover { background: var(--cor-cartao); color: var(--cor-texto); }
+.coluna-editar svg { width: 15px; height: 15px; }
+
+/* "+ Nova Coluna": uma coluna fantasma no fim do quadro */
+.coluna-nova {
+  flex: 0 0 220px;
+  min-height: 120px;
+  border: 2px dashed var(--cor-borda);
+  border-radius: 14px;
+  color: var(--cor-texto-secundario);
+  font-weight: 700;
+  font-size: 0.92rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+.coluna-nova:hover {
+  border-color: var(--cor-destaque);
+  color: var(--cor-texto);
+  background: var(--cor-destaque-suave);
+}
+.coluna-nova:active { transform: translateY(2px); }
+.coluna-nova svg { width: 26px; height: 26px; }
 
 .coluna-contagem {
   background: var(--cor-cartao);
@@ -345,7 +503,10 @@ textarea:focus-visible,
   color: var(--cor-texto-suave);
   font-size: 0.82rem;
   line-height: 1.5;
+  white-space: pre-line; /* quebra de linha com "\n" via textContent (sem innerHTML) */
 }
+
+.quadro-aviso { flex: 1; padding: 48px 16px; }
 
 /* =========================================================
    CARTÃO DE PEDIDO
@@ -355,17 +516,59 @@ textarea:focus-visible,
   border: 1px solid var(--cor-borda);
   border-radius: var(--raio-card);
   padding: 14px 14px 12px;
-  box-shadow: var(--sombra-card);
+  /* Peça tátil: "espessura" embaixo + sombra */
+  box-shadow: 0 3px 0 var(--cor-borda-3d), var(--sombra-card);
   cursor: grab;
   transition: box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
   position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .cartao:hover {
-  box-shadow: var(--sombra-card-hover);
+  box-shadow: 0 5px 0 var(--cor-borda-3d), var(--sombra-card-hover);
   transform: translateY(-2px);
 }
 .cartao:active { cursor: grabbing; }
-.cartao.arrastando { opacity: 0.45; }
+
+/* =========================================================
+   ARRASTAR COM EFEITO 3D (cards e colunas)
+   O elemento original vira um "encaixe" vazio e uma cópia
+   (fantasma) é "levantada" da tela e segue o ponteiro.
+   ========================================================= */
+.placeholder-arraste {
+  background: transparent !important;
+  border: 2px dashed var(--cor-destaque) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.placeholder-arraste > * { visibility: hidden; }
+
+.fantasma-arraste {
+  position: fixed;
+  z-index: 300;
+  margin: 0;
+  pointer-events: none;
+  --inclinacao: 0deg;
+  transform: perspective(900px) rotateX(0deg) rotateZ(0deg) scale(1);
+  transform-origin: 50% 30%;
+  transition: transform 0.16s ease-out, box-shadow 0.16s ease-out;
+  will-change: transform, left, top;
+}
+/* "Levantado": inclina, cresce e projeta uma sombra longa */
+.fantasma-arraste.levantado {
+  transform: perspective(900px) rotateX(8deg) rotateZ(var(--inclinacao)) scale(1.02);
+  box-shadow: var(--sombra-levantado) !important;
+  cursor: grabbing;
+}
+.fantasma-arraste.fantasma-coluna.levantado {
+  transform: perspective(1200px) rotateX(6deg) rotateZ(calc(var(--inclinacao) * 0.6)) scale(1.02);
+  opacity: 0.96;
+}
+
+/* Durante o arraste: nada de selecionar texto e cursor "agarrando" */
+body.arrastando-algo,
+body.arrastando-algo * { user-select: none !important; cursor: grabbing !important; }
 
 .cartao-topo {
   display: flex;
@@ -434,7 +637,7 @@ textarea:focus-visible,
 }
 .badge svg { width: 12px; height: 12px; }
 
-.coluna[data-status="finalizados"] .badge-prazo {
+.coluna[data-coluna="finalizados"] .badge-prazo {
   background: var(--prazo-ok-fundo);
   color: var(--prazo-ok-texto);
 }
@@ -568,9 +771,15 @@ textarea:focus-visible,
   border-radius: var(--raio-btn);
   font-weight: 600;
   font-size: 0.88rem;
-  transition: background 0.15s ease;
+  box-shadow: 0 3px 0 var(--cor-botao-secundario-borda);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
 }
-.btn-secundario:hover { background: var(--cor-botao-secundario-hover); }
+.btn-secundario:hover {
+  background: var(--cor-botao-secundario-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--cor-botao-secundario-borda);
+}
+.btn-secundario:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--cor-botao-secundario-borda); }
 
 .btn-salvar {
   background: var(--cor-destaque);
@@ -579,10 +788,69 @@ textarea:focus-visible,
   border-radius: var(--raio-btn);
   font-weight: 700;
   font-size: 0.88rem;
-  box-shadow: var(--sombra-destaque);
-  transition: background 0.15s ease;
+  box-shadow: 0 4px 0 var(--cor-destaque-borda), var(--sombra-destaque);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.1s ease;
 }
-.btn-salvar:hover { background: var(--cor-destaque-hover); }
+.btn-salvar:hover {
+  background: var(--cor-destaque-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 var(--cor-destaque-borda), var(--sombra-destaque);
+}
+.btn-salvar:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--cor-destaque-borda); }
+
+/* Ação destrutiva (excluir coluna) */
+.btn-perigo {
+  background: transparent;
+  color: var(--cor-perigo);
+  border: 1.5px solid var(--cor-perigo);
+  padding: 10px 16px;
+  border-radius: var(--raio-btn);
+  font-weight: 600;
+  font-size: 0.85rem;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+.btn-perigo:hover { background: var(--cor-perigo-suave); }
+.btn-perigo:active { transform: translateY(2px); }
+.modal-rodape .espacador { flex: 1; }
+
+/* =========================================================
+   MODAL DE COLUNA · paleta de cores harmônica
+   ========================================================= */
+.modal-pequeno { max-width: 420px; }
+
+.campo-cores {
+  border: none;
+  padding: 0;
+}
+.campo-cores legend {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--cor-texto-secundario);
+  margin-bottom: 8px;
+}
+
+.paleta {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+}
+
+.amostra-cor {
+  --cor-amostra: #6b7380;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: var(--cor-amostra);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.3);
+  border: 3px solid transparent;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.amostra-cor:hover { transform: translateY(-2px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3); }
+.amostra-cor:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); }
+.amostra-cor[aria-checked="true"] {
+  border-color: var(--cor-cartao);
+  outline: 2.5px solid var(--cor-texto);
+  outline-offset: 0;
+}
 
 /* =========================================================
    TOAST (feedback de ações)
@@ -682,15 +950,19 @@ textarea:focus-visible,
    RESPONSIVO
    ========================================================= */
 @media (max-width: 880px) {
-  .board { grid-template-columns: 1fr; }
   .linha-dupla { grid-template-columns: 1fr; }
+  /* No celular, cada coluna ocupa quase a tela toda e o quadro rola de lado */
+  .coluna { flex-basis: 82vw; max-width: 82vw; }
+  .paleta { grid-template-columns: repeat(4, 1fr); }
 }
 
 @media (max-width: 520px) {
   .btn-tema .btn-tema-texto { display: none; }
-  .marca-logo { height: 44px; }
+  .cubo-cena { --tamanho-cubo: 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+  /* Cubo parado em ângulo 3D, sem girar */
+  .cubo { animation: none; transform: rotateX(-20deg) rotateY(-32deg); }
 }

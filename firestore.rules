@@ -7,6 +7,9 @@ rules_version = '2';
 // /funcionarios/{UID} — criado pelo administrador no console.
 // Para tirar o acesso de alguém: apague o documento dela em
 // "funcionarios" ou desative o usuário no Authentication.
+//
+// Sprint 04: colunas do Kanban dinâmicas (coleção "colunas").
+// O campo "status" de um pedido guarda o ID da coluna em que ele está.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -15,8 +18,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/funcionarios/$(request.auth.uid));
     }
 
+    // IDs aceitos para colunas: letras, números, "_" e "-" (até 40)
+    function idValido(id) {
+      return id is string && id.matches('^[A-Za-z0-9_-]{1,40}$');
+    }
+
+    // O pedido precisa apontar para uma coluna existente. Os 3 IDs do
+    // formato antigo continuam aceitos para a migração não quebrar nada.
     function statusValido(s) {
-      return s in ['lancamento', 'andamento', 'finalizados'];
+      return idValido(s)
+        && (s in ['lancamento', 'andamento', 'finalizados']
+            || exists(/databases/$(database)/documents/colunas/$(s)));
     }
 
     function pedidoValido(d) {
@@ -29,13 +41,21 @@ service cloud.firestore {
         && statusValido(d.status);
     }
 
+    // Coluna: nome curto, cor só no formato #RRGGBB, posição numérica
+    function colunaValida(d) {
+      return d.keys().hasOnly(['nome', 'cor', 'ordem'])
+        && d.keys().hasAll(['nome', 'cor', 'ordem'])
+        && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 40
+        && d.cor is string && d.cor.matches('^#[0-9a-fA-F]{6}$')
+        && d.ordem is number && d.ordem >= 0 && d.ordem <= 1000;
+    }
+
     match /pedidos/{pedidoId} {
       allow read: if ehFuncionario();
 
-      // Novo pedido: formato válido, sempre em "lancamento", data do servidor
+      // Novo pedido: formato válido, em uma coluna existente, data do servidor
       allow create: if ehFuncionario()
         && pedidoValido(request.resource.data)
-        && request.resource.data.status == 'lancamento'
         && request.resource.data.criadoEm == request.time;
 
       // Mover entre colunas: só o campo "status" pode mudar
@@ -43,6 +63,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && statusValido(request.resource.data.status);
 
+      allow delete: if ehFuncionario();
+    }
+
+    match /colunas/{colunaId} {
+      allow read: if ehFuncionario();
+      allow create, update: if ehFuncionario()
+        && idValido(colunaId)
+        && colunaValida(request.resource.data);
       allow delete: if ehFuncionario();
     }
 

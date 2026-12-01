@@ -5,3 +5,7 @@ firebase-config.js
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Testes: dependências e capturas de tela geradas
+testes/node_modules/
+testes/capturas/

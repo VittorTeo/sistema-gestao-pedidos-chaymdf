@@ -44,20 +44,42 @@
         <span class="btn-tema-texto" id="btnTemaTexto">Modo noturno</span>
       </button>
 
-      <button class="btn-primario" id="btnNovaComanda" type="button">
+      <button class="btn-primario" id="btnNovaComanda" type="button" hidden>
         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
         </svg>
         Nova Comanda
       </button>
 
-      <!-- Sair (aparece só depois do login) -->
-      <button class="btn-tema" id="btnSair" type="button" title="Sair" hidden>
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M15 4H19V20H15M10 8L6 12L10 16M6 12H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span class="btn-tema-texto">Sair</span>
-      </button>
+      <!-- Conta do usuário: "Entrar" sem login; nome + menu depois de entrar -->
+      <div class="conta">
+        <button class="btn-tema btn-conta" id="btnConta" type="button" aria-haspopup="true" aria-expanded="false" title="Entrar">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M4 20.5C4.8 16.6 8 14.5 12 14.5C16 14.5 19.2 16.6 20 20.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span class="btn-tema-texto" id="btnContaTexto">Entrar</span>
+        </button>
+
+        <div class="menu-conta" id="menuConta" hidden>
+          <p class="menu-conta-rotulo">Conectado como</p>
+          <p class="menu-conta-email" id="menuContaEmail"></p>
+          <p class="menu-conta-status" id="menuContaStatus"></p>
+
+          <p class="menu-conta-rotulo">Código do usuário (UID)</p>
+          <div class="menu-conta-uid">
+            <code id="menuContaUid"></code>
+            <button type="button" class="btn-secundario btn-pequeno" id="btnCopiarUid">Copiar</button>
+          </div>
+
+          <button type="button" class="btn-secundario menu-conta-sair" id="btnSair">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M15 4H19V20H15M10 8L6 12L10 16M6 12H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Sair / trocar de conta
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 

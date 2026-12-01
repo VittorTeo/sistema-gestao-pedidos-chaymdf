@@ -42,7 +42,12 @@
   }
   function colecao(nome) {
     return {
-      onSnapshot: function (cb) {
+      onSnapshot: function (cb, erro) {
+        // __NEGAR__: simula conta logada que NÃO está em "funcionarios"
+        if (window.__NEGAR__) {
+          setTimeout(function () { erro({ code: "permission-denied" }); }, 0);
+          return function () {};
+        }
         ouvintes[nome].push(cb); notificar(nome);
         return function () { ouvintes[nome] = ouvintes[nome].filter(function (f) { return f !== cb; }); };
       },
@@ -69,12 +74,21 @@
   var firestore = function () { return db; };
   firestore.FieldValue = { serverTimestamp: function () { return SENTINELA; } };
 
+  var usuario = { email: "teste@chaymdf.com", uid: "UidDeTeste123" };
+  var aoMudarLogin = null;
+  window.__MOCK__.sairChamado = 0;
+
   window.firebase = {
     initializeApp: function () {},
     auth: function () {
       return {
-        onAuthStateChanged: function (cb) { setTimeout(function () { cb({ email: "teste@chaymdf.com" }); }, 0); },
-        signOut: function () {}, signInWithEmailAndPassword: function () { return Promise.resolve(); }
+        onAuthStateChanged: function (cb) { aoMudarLogin = cb; setTimeout(function () { cb(usuario); }, 0); },
+        signOut: function () {
+          window.__MOCK__.sairChamado++;
+          setTimeout(function () { aoMudarLogin && aoMudarLogin(null); }, 0);
+          return Promise.resolve();
+        },
+        signInWithEmailAndPassword: function () { return Promise.resolve(); }
       };
     },
     firestore: firestore

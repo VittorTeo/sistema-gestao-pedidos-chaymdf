@@ -213,6 +213,72 @@ const espera = ms => new Promise(r => setTimeout(r, ms));
   verificar(JSON.stringify(nomes2) === JSON.stringify(["Pedidos", "Em produção", "Concluídos"]), "nomes antigos viram Pedidos/Concluídos; nome personalizado fica: " + nomes2.join(", "));
   verificar(banco2.lancamento === "Pedidos" && banco2.andamento === "Em produção" && banco2.finalizados === "Concluídos", "renomeação salva no banco");
 
+  // Abre uma página nova (desktop) com o Firebase simulado
+  async function novaPagina(semente, negar) {
+    const p = await browser.newPage();
+    await p.setViewport({ width: 1280, height: 800 });
+    await p.evaluateOnNewDocument((s, n) => {
+      window.__SEMENTE__ = s; window.__NEGAR__ = n;
+      document.addEventListener("securitypolicyviolation", e => console.log("CSP_VIOLACAO " + e.violatedDirective));
+    }, semente, negar);
+    p.on("console", m => { const t = m.text(); if (t.startsWith("CSP_VIOLACAO")) violacoes.push(t); });
+    p.on("pageerror", e => erros.push("pageerror: " + e.message));
+    await p.setRequestInterception(true);
+    p.on("request", r => r.url().includes("gstatic.com/firebasejs/")
+      ? r.respond({ status: 200, contentType: "text/javascript", body: r.url().includes("firebase-app-compat") ? mock : "" })
+      : r.continue());
+    await p.goto(url, { waitUntil: "networkidle0" });
+    await espera(250);
+    return p;
+  }
+  const visivel = (p, sel) => p.$eval(sel, e => !e.hidden && e.offsetParent !== null && getComputedStyle(e).display !== "none");
+
+  console.log("12. Botão de conta no canto superior direito");
+  const p3 = await novaPagina(SEMENTE, false);
+  await p3.waitForSelector(".board .coluna");
+  verificar(await p3.$eval("#btnContaTexto", e => e.textContent) === "teste", "logado: botão mostra o nome da conta (\"teste\")");
+  const posConta = await (await p3.$("#btnConta")).boundingBox();
+  verificar(posConta.x + posConta.width > 1280 - 60 && posConta.y < 120, "botão fica no canto superior direito");
+  await p3.click("#btnConta"); await espera(150);
+  const menu = await p3.evaluate(() => ({
+    aberto: !document.getElementById("menuConta").hidden,
+    email: document.getElementById("menuContaEmail").textContent,
+    uid: document.getElementById("menuContaUid").textContent,
+    status: document.getElementById("menuContaStatus").textContent,
+    expandido: document.getElementById("btnConta").getAttribute("aria-expanded")
+  }));
+  verificar(menu.aberto && menu.email === "teste@chaymdf.com" && menu.uid === "UidDeTeste123" && menu.status === "Funcionário autorizado" && menu.expandido === "true",
+    "menu mostra e-mail, UID e \"Funcionário autorizado\"");
+  await p3.screenshot({ path: path.join(CAPTURAS, "s4-9-menu-conta.png") });
+  await p3.mouse.click(400, 500); await espera(100);
+  verificar(await p3.$eval("#menuConta", e => e.hidden), "clicar fora fecha o menu");
+  await p3.click("#btnConta"); await espera(100);
+  await p3.click("#btnSair"); await espera(200);
+  const saiu = await p3.evaluate(() => ({
+    sair: window.__MOCK__.sairChamado,
+    login: !document.getElementById("telaLogin").hidden,
+    texto: document.getElementById("btnContaTexto").textContent,
+    nova: document.getElementById("btnNovaComanda").hidden
+  }));
+  verificar(saiu.sair === 1 && saiu.login && saiu.texto === "Entrar" && saiu.nova, "Sair: volta à tela de login, botão vira \"Entrar\" e some o \"Nova Comanda\"");
+  const centro = await (await p3.$("#btnConta")).boundingBox();
+  const noTopo = await p3.evaluate((x, y) => !!document.elementFromPoint(x, y).closest("#btnConta"), centro.x + centro.width / 2, centro.y + centro.height / 2);
+  verificar(noTopo && await visivel(p3, "#formLogin"), "na tela de login o header (com \"Entrar\") continua visível por cima");
+  await p3.screenshot({ path: path.join(CAPTURAS, "s4-10-login-com-header.png") });
+
+  console.log("13. Conta logada que não é funcionário");
+  const p4 = await novaPagina(SEMENTE, true);
+  await p4.waitForSelector(".quadro-aviso");
+  const aviso = await p4.$eval(".quadro-aviso", e => e.textContent);
+  verificar(aviso.includes("teste@chaymdf.com") && aviso.includes("não está cadastrada"), "aviso diz qual conta entrou e que ela não é funcionário");
+  await p4.click("#btnConta"); await espera(100);
+  verificar(await p4.$eval("#menuContaStatus", e => e.textContent) === "Não cadastrada como funcionário", "menu mostra \"Não cadastrada como funcionário\" + UID para o administrador");
+  await p4.screenshot({ path: path.join(CAPTURAS, "s4-11-sem-permissao.png") });
+  await p4.keyboard.press("Escape"); await espera(100);
+  await p4.click(".quadro-aviso .btn-salvar"); await espera(200);
+  verificar(await p4.evaluate(() => window.__MOCK__.sairChamado === 1 && !document.getElementById("telaLogin").hidden), "botão \"Entrar com outra conta\" sai e abre o login");
+  verificar(violacoes.length === 0 && erros.length === 0, "seções 12–13 sem violação de CSP nem erro de JS" + (violacoes.length + erros.length ? ": " + violacoes.concat(erros).join(" | ") : ""));
+
   console.log(`\nResultado: ${ok} ok, ${falhas} falha(s)`);
   await browser.close();
   servidor.close();

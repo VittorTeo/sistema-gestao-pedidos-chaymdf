@@ -140,6 +140,8 @@
     firebase.initializeApp(window.FIREBASE_CONFIG);
 
     if (!EXIGIR_LOGIN) {
+      btnNovaComanda.hidden = false;
+      document.querySelector(".conta").hidden = true;
       iniciarFirestore();
       return;
     }
@@ -187,7 +189,10 @@
   }
 
   function atualizarEstado() {
-    if (carregou.pedidos && carregou.colunas) estadoConexao = "ok";
+    if (carregou.pedidos && carregou.colunas) {
+      estadoConexao = "ok";
+      if (semPermissao) { semPermissao = false; atualizarConta(); }
+    }
     renderizarQuadro();
   }
 
@@ -200,6 +205,7 @@
     colunas = [];
     carregou = { pedidos: false, colunas: false };
     estadoConexao = "carregando";
+    semPermissao = false;
     cancelarArraste();
     renderizarQuadro();
   }
@@ -282,6 +288,8 @@
   function falhaConexao(erro) {
     console.error("Erro no Firestore:", erro);
     estadoConexao = "erro";
+    semPermissao = !!(erro && erro.code === "permission-denied");
+    atualizarConta();
     renderizarQuadro();
     exibirToast(mensagemDeErro(erro));
   }
@@ -338,9 +346,24 @@
 
     if (estadoConexao !== "ok") {
       var aviso = criarElemento("div", "coluna-vazia quadro-aviso");
-      aviso.textContent = estadoConexao === "carregando"
-        ? "Carregando quadro..."
-        : "Não foi possível carregar os pedidos.";
+      if (estadoConexao === "carregando") {
+        aviso.textContent = "Carregando quadro...";
+      } else if (semPermissao && usuarioAtual) {
+        // Entrou, mas a conta não está em "funcionarios": mostra qual é e como resolver
+        aviso.textContent = "A conta " + (usuarioAtual.email || "atual") +
+          " entrou, mas não está cadastrada como funcionário.\n" +
+          "Abra o menu da conta (canto superior direito) para copiar o UID e enviar ao administrador, " +
+          "ou entre com outra conta.";
+        var acoes = criarElemento("div", "aviso-acoes");
+        var btnOutra = criarElemento("button", "btn-salvar");
+        btnOutra.type = "button";
+        btnOutra.textContent = "Entrar com outra conta";
+        btnOutra.addEventListener("click", sairDaConta);
+        acoes.appendChild(btnOutra);
+        aviso.appendChild(acoes);
+      } else {
+        aviso.textContent = "Não foi possível carregar os pedidos.";
+      }
       board.appendChild(aviso);
       return;
     }
@@ -1020,20 +1043,117 @@
   var loginErro = document.getElementById("loginErro");
   var btnEntrar = document.getElementById("btnEntrar");
   var btnSair = document.getElementById("btnSair");
+  var btnConta = document.getElementById("btnConta");
+  var btnContaTexto = document.getElementById("btnContaTexto");
+  var menuConta = document.getElementById("menuConta");
+  var menuContaEmail = document.getElementById("menuContaEmail");
+  var menuContaStatus = document.getElementById("menuContaStatus");
+  var menuContaUid = document.getElementById("menuContaUid");
+  var btnCopiarUid = document.getElementById("btnCopiarUid");
+  var cabecalho = document.querySelector(".app-header");
+
+  var usuarioAtual = null;   // conta logada (ou null)
+  var semPermissao = false;  // logou, mas o banco recusou (não é funcionário)
 
   function mostrarLogin() {
+    usuarioAtual = null;
     fecharModais();
+    fecharMenuConta();
+    document.body.classList.add("sem-login");
+    // A tela de login começa logo abaixo do header (que fica visível por cima)
+    telaLogin.style.paddingTop = (cabecalho.offsetHeight + 20) + "px";
     telaLogin.hidden = false;
-    btnSair.hidden = true;
+    btnNovaComanda.hidden = true;
     loginErro.textContent = "";
+    atualizarConta();
     setTimeout(function () { document.getElementById("loginEmail").focus(); }, 50);
   }
 
   function esconderLogin(usuario) {
+    usuarioAtual = usuario;
+    document.body.classList.remove("sem-login");
     telaLogin.hidden = true;
-    btnSair.hidden = false;
-    btnSair.title = "Sair (" + (usuario.email || "funcionário") + ")";
+    btnNovaComanda.hidden = false;
     formLogin.reset();
+    atualizarConta();
+  }
+
+  // Botão da conta no canto superior direito: "Entrar" ou o nome de quem entrou
+  function atualizarConta() {
+    if (!EXIGIR_LOGIN) return;
+    // "Nova Comanda" só para quem entrou E tem permissão no banco
+    btnNovaComanda.hidden = !usuarioAtual || semPermissao;
+    if (!usuarioAtual) {
+      btnConta.classList.add("deslogado");
+      btnContaTexto.textContent = "Entrar";
+      btnConta.title = "Entrar";
+      btnConta.setAttribute("aria-haspopup", "false");
+      return;
+    }
+    var email = usuarioAtual.email || "funcionário";
+    btnConta.classList.remove("deslogado");
+    btnContaTexto.textContent = email.split("@")[0];
+    btnConta.title = "Conta: " + email;
+    btnConta.setAttribute("aria-haspopup", "true");
+    menuContaEmail.textContent = email;
+    menuContaUid.textContent = usuarioAtual.uid || "—";
+    if (semPermissao) {
+      menuContaStatus.textContent = "Não cadastrada como funcionário";
+      menuContaStatus.classList.add("sem-permissao");
+    } else if (estadoConexao === "ok") {
+      menuContaStatus.textContent = "Funcionário autorizado";
+      menuContaStatus.classList.remove("sem-permissao");
+    } else {
+      menuContaStatus.textContent = "";
+    }
+  }
+
+  function abrirMenuConta() {
+    atualizarConta();
+    menuConta.hidden = false;
+    btnConta.setAttribute("aria-expanded", "true");
+  }
+
+  function fecharMenuConta() {
+    menuConta.hidden = true;
+    btnConta.setAttribute("aria-expanded", "false");
+  }
+
+  btnConta.addEventListener("click", function () {
+    if (!usuarioAtual) {
+      // Sem login: leva direto ao formulário
+      document.getElementById("loginEmail").focus();
+      return;
+    }
+    if (menuConta.hidden) abrirMenuConta(); else fecharMenuConta();
+  });
+
+  // Fecha o menu ao clicar fora ou apertar Esc
+  document.addEventListener("click", function (evento) {
+    if (!menuConta.hidden && !evento.target.closest(".conta")) fecharMenuConta();
+  });
+  document.addEventListener("keydown", function (evento) {
+    if (evento.key === "Escape" && !menuConta.hidden) {
+      fecharMenuConta();
+      btnConta.focus();
+    }
+  });
+
+  btnCopiarUid.addEventListener("click", function () {
+    var uid = usuarioAtual && usuarioAtual.uid;
+    if (!uid) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(uid)
+        .then(function () { exibirToast("UID copiado."); })
+        .catch(function () { exibirToast("Selecione o código e copie com Ctrl+C."); });
+    } else {
+      exibirToast("Selecione o código e copie com Ctrl+C.");
+    }
+  });
+
+  function sairDaConta() {
+    fecharMenuConta();
+    firebase.auth().signOut();
   }
 
   formLogin.addEventListener("submit", function (evento) {
@@ -1060,8 +1180,11 @@
       });
   });
 
-  btnSair.addEventListener("click", function () {
-    firebase.auth().signOut();
+  btnSair.addEventListener("click", sairDaConta);
+
+  // Se a janela mudar de tamanho, o header pode quebrar em duas linhas
+  window.addEventListener("resize", function () {
+    if (!telaLogin.hidden) telaLogin.style.paddingTop = (cabecalho.offsetHeight + 20) + "px";
   });
 
   function mensagemErroLogin(erro) {
